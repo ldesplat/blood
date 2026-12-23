@@ -117,6 +117,8 @@ priv fn hdr_clang_check_target(header_name: str, header_text: str, extra_c: str,
     blood.drive_core.disk_replace(mut sys, "$dir/check.c", [c_src.byte(i) for i in 0..c_src.len])?
     let cc = std.sys.command(blood.drive_core.cc_program())
     if target_triple != "" { std.sys.arg(mut cc, "--target=$target_triple") }
+    // Use Clang's built-in stdint.h when cross-checking without a WASI sysroot.
+    if target_triple.starts_with("wasm32-") { std.sys.arg(mut cc, "-ffreestanding") }
     for arg in ["-std=c11", "-Wall", "-Wextra", "-Werror", "-Wstrict-prototypes", "-fsyntax-only", "-I", dir.clone(), "$dir/check.c"] { std.sys.arg(mut cc, arg) }
     let out = provide { std.sys.SystemProcess } { std.sys.Process.run_status(cc)? }
     if !(out.status is std.sys.Exit.Code { code: 0 }) { std.os.eprint("${out.stderr}\n$header_text\n")? }
