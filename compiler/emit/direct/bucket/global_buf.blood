@@ -245,7 +245,7 @@ priv fn emit_buf_clean_range(
         let i = indices[pos]
         let cur = clean_view[i]
         if cur == 0u64 { continue }
-        let next = cur & compiler.buf_clean_param_mask_in_dense(decs[i].function, cur, fresh_defs[i], ref_idxs[i].view_of(), clean_view)
+        let next = cur & compiler.buf_clean_param_mask_in_dense_typed(decs[i].types.view_of(), decs[i].function, cur, fresh_defs[i], ref_idxs[i].view_of(), clean_view)
         if next != cur { out.push((i, next)) }
     }
     out
@@ -316,7 +316,7 @@ priv fn emit_buf_ns_init_unit(
 ) -> Option<(u64, Vec<u32>)> {
     if !emit_direct_refs_any_key(dec.refs, seed_ns) { return Option.None }
     let own = ns.get_cloned(id) ?? 0u64
-    let roots = compiler.buf_never_static_roots(dec.function, own, emit_direct_ref_masks(dec.refs, clean))
+    let roots = compiler.buf_never_static_roots_typed(dec.types.view_of(), dec.function, own, emit_direct_ref_masks(dec.refs, clean))
     if !emit_buf_scan_ns_calls(dec, seed_ns, ns, roots, mut sites) { return Option.None }
     Option.Some((own, roots))
 }
@@ -364,7 +364,7 @@ priv fn emit_buf_ns_init_range_dense(
         let ridx = ref_idxs[i].view_of()
         if !emit_buf_refs_any_nz(ridx, seed_ns_arr) { continue }
         let own = ns_arr[i]
-        let roots = compiler.buf_never_static_roots_dense(decs[i].function, own, fresh_defs[i], ridx, clean_arr)
+        let roots = compiler.buf_never_static_roots_dense_typed(decs[i].types.view_of(), decs[i].function, own, fresh_defs[i], ridx, clean_arr)
         if emit_buf_scan_ns_calls_idx(decs[i], ridx, seed_ns_arr, ns_arr, roots, mut local) {
             rows.push((i, own, move roots))
         }
@@ -434,7 +434,7 @@ priv fn emit_buf_ns_final_unit(
     let roots = if own == own_init {
         roots_init.clone()
     } else {
-        compiler.buf_never_static_roots_dense(dec.function, own, defs, ref_idx, masks.clean_arr)
+        compiler.buf_never_static_roots_dense_typed(dec.types.view_of(), dec.function, own, defs, ref_idx, masks.clean_arr)
     }
     let sensitive = false
     let called_ns = Set.new<blood.link.UnitId>()
@@ -509,7 +509,7 @@ priv fn emit_direct_clean_masks_global(
         for i in 0..n {
             let cur = seeds[i]
             if cur == 0u64 { continue }
-            let next = cur & compiler.buf_clean_param_mask_in_dense(decs[i].function, cur, fresh_defs[i], ref_idxs[i].view_of(), clean_arr.view_of())
+            let next = cur & compiler.buf_clean_param_mask_in_dense_typed(decs[i].types.view_of(), decs[i].function, cur, fresh_defs[i], ref_idxs[i].view_of(), clean_arr.view_of())
             if next != cur {
                 clean_arr[i] = next
                 emit_buf_dirty_callers(rev_off, rev_edges, i, i, clean_arr, mut in_dirty, mut dirty)
@@ -550,7 +550,7 @@ priv fn emit_direct_clean_masks_global(
             in_dirty[i] = false
             let cur = clean_arr[i]
             if cur == 0u64 { continue }
-            let next = cur & compiler.buf_clean_param_mask_in_dense(decs[i].function, cur, fresh_defs[i], ref_idxs[i].view_of(), clean_arr.view_of())
+            let next = cur & compiler.buf_clean_param_mask_in_dense_typed(decs[i].types.view_of(), decs[i].function, cur, fresh_defs[i], ref_idxs[i].view_of(), clean_arr.view_of())
             if next != cur {
                 clean_arr[i] = next
                 emit_buf_dirty_callers(rev_off, rev_edges, i, n, clean_arr, mut in_dirty, mut dirty)

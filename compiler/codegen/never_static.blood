@@ -48,18 +48,32 @@ pub fn buf_roots_never_static_at(roots: [u32], place: BirPlace, upto: u64) -> bo
 /// either slot's `Field`-only buffer handles; dropping a slot can un-prove its swap partner, so
 /// the walk settles.
 pub fn buf_never_static_roots(f: BirFunction, never_static_params: u64, clean: Map<u32, u64>) -> Vec<u32> {
+    let empty_types: Vec<BirTypeNode> = []
+    buf_never_static_roots_typed(empty_types.view_of(), f, never_static_params, clean)
+}
+
+/// [[buf_never_static_roots]] with `types` enabled for typed `StorePlace` and `MakeArrayRepeat`
+/// freshness rules.
+pub fn buf_never_static_roots_typed(types: [BirTypeNode], f: BirFunction, never_static_params: u64, clean: Map<u32, u64>) -> Vec<u32> {
     let defs = buf_fresh_defs(f)
-    buf_never_static_roots_with(f, never_static_params, defs, CleanLookup.ByMap { clean })
+    buf_never_static_roots_with(types, f, never_static_params, defs, CleanLookup.ByMap { clean })
 }
 
 /// `buf_never_static_roots` reusing precomputed `defs` and reading `clean_arr` through `ref_idx`
 /// (`std.u32.MAX` = absent) instead of a per-body `Map<u32, u64>`.
 pub fn buf_never_static_roots_dense(f: BirFunction, never_static_params: u64, defs: FreshDefs, ref_idx: [u32], clean_arr: [u64]) -> Vec<u32> {
-    buf_never_static_roots_with(f, never_static_params, defs, CleanLookup.Dense { ref_idx, clean_arr })
+    let empty_types: Vec<BirTypeNode> = []
+    buf_never_static_roots_dense_typed(empty_types.view_of(), f, never_static_params, defs, ref_idx, clean_arr)
 }
 
-priv fn buf_never_static_roots_with(f: BirFunction, never_static_params: u64, defs: FreshDefs, clean: CleanLookup) -> Vec<u32> {
-    let live = buf_settle(f, never_static_params & buf_inout_params(f), defs, clean, Option<u64>.None)
+/// [[buf_never_static_roots_dense]] with `types` enabled for typed `StorePlace` and
+/// `MakeArrayRepeat` freshness rules.
+pub fn buf_never_static_roots_dense_typed(types: [BirTypeNode], f: BirFunction, never_static_params: u64, defs: FreshDefs, ref_idx: [u32], clean_arr: [u64]) -> Vec<u32> {
+    buf_never_static_roots_with(types, f, never_static_params, defs, CleanLookup.Dense { ref_idx, clean_arr })
+}
+
+priv fn buf_never_static_roots_with(types: [BirTypeNode], f: BirFunction, never_static_params: u64, defs: FreshDefs, clean: CleanLookup) -> Vec<u32> {
+    let live = buf_settle(types, f, never_static_params & buf_inout_params(f), defs, clean, Option<u64>.None)
     let roots: Vec<u32> = Vec.new()
     for i in 0..live.len() { if live[i] == 1 { roots.push(i.to_u32()) } }
     roots
@@ -72,32 +86,53 @@ priv fn buf_never_static_roots_with(f: BirFunction, never_static_params: u64, de
 /// swap with it must never count it as heap. `BUF_FRESH_RET` is set when every value `f` returns
 /// is fresh with no parameter seeded.
 pub fn buf_clean_param_mask(f: BirFunction, clean: Map<u32, u64>) -> u64 {
+    let empty_types: Vec<BirTypeNode> = []
+    buf_clean_param_mask_typed(empty_types.view_of(), f, clean)
+}
+
+/// [[buf_clean_param_mask]] with `types` enabled for typed `StorePlace` and `MakeArrayRepeat`
+/// freshness rules.
+pub fn buf_clean_param_mask_typed(types: [BirTypeNode], f: BirFunction, clean: Map<u32, u64>) -> u64 {
     let defs = buf_fresh_defs(f)
-    buf_clean_param_mask_with(f, buf_clean_seed(f), defs, CleanLookup.ByMap { clean }, Option<u64>.None)
+    buf_clean_param_mask_with(types, f, buf_clean_seed(f), defs, CleanLookup.ByMap { clean }, Option<u64>.None)
 }
 
 /// `buf_clean_param_mask` proving only the bits of `want`: each bit is proved on its own, so
 /// `want & buf_clean_param_mask(f, clean)` equals this, and a fixed point passing its current mask
 /// skips the bits an earlier wave already dropped.
 pub fn buf_clean_param_mask_in(f: BirFunction, want: u64, clean: Map<u32, u64>) -> u64 {
+    let empty_types: Vec<BirTypeNode> = []
+    buf_clean_param_mask_in_typed(empty_types.view_of(), f, want, clean)
+}
+
+/// [[buf_clean_param_mask_in]] with `types` enabled for typed `StorePlace` and `MakeArrayRepeat`
+/// freshness rules.
+pub fn buf_clean_param_mask_in_typed(types: [BirTypeNode], f: BirFunction, want: u64, clean: Map<u32, u64>) -> u64 {
     let masked = want & buf_clean_seed(f)
     if masked == 0u64 { return 0u64 }
     let defs = buf_fresh_defs(f)
-    buf_clean_param_mask_with(f, masked, defs, CleanLookup.ByMap { clean }, Option<u64>.None)
+    buf_clean_param_mask_with(types, f, masked, defs, CleanLookup.ByMap { clean }, Option<u64>.None)
 }
 
 /// `buf_clean_param_mask_in` reusing precomputed `defs` and reading `clean_arr` through `ref_idx`
 /// (`std.u32.MAX` = absent) instead of a per-body `Map<u32, u64>`.
 pub fn buf_clean_param_mask_in_dense(f: BirFunction, want: u64, defs: FreshDefs, ref_idx: [u32], clean_arr: [u64]) -> u64 {
+    let empty_types: Vec<BirTypeNode> = []
+    buf_clean_param_mask_in_dense_typed(empty_types.view_of(), f, want, defs, ref_idx, clean_arr)
+}
+
+/// [[buf_clean_param_mask_in_dense]] with `types` enabled for typed `StorePlace` and
+/// `MakeArrayRepeat` freshness rules.
+pub fn buf_clean_param_mask_in_dense_typed(types: [BirTypeNode], f: BirFunction, want: u64, defs: FreshDefs, ref_idx: [u32], clean_arr: [u64]) -> u64 {
     let masked = want & buf_clean_seed(f)
     if masked == 0u64 { return 0u64 }
-    buf_clean_param_mask_with(f, masked, defs, CleanLookup.Dense { ref_idx, clean_arr }, Option<u64>.None)
+    buf_clean_param_mask_with(types, f, masked, defs, CleanLookup.Dense { ref_idx, clean_arr }, Option<u64>.None)
 }
 
 /// Proves the candidate bits in `want` (a subset of `buf_clean_seed(f)`) against precomputed
 /// `defs` and borrowed `clean`, overriding `f.def` with `self_mask` during self-recursion.
-priv fn buf_clean_param_mask_with(f: BirFunction, want: u64, defs: FreshDefs, clean: CleanLookup, self_mask: Option<u64>) -> u64 {
-    let mask: u64 = if (want & BUF_FRESH_RET) != 0u64 && buf_returns_fresh(f, defs, clean, self_mask) { BUF_FRESH_RET } else { 0u64 }
+priv fn buf_clean_param_mask_with(types: [BirTypeNode], f: BirFunction, want: u64, defs: FreshDefs, clean: CleanLookup, self_mask: Option<u64>) -> u64 {
+    let mask: u64 = if (want & BUF_FRESH_RET) != 0u64 && buf_returns_fresh(types, f, defs, clean, self_mask) { BUF_FRESH_RET } else { 0u64 }
     let params = want & (BUF_FRESH_RET - 1u64)
     if params != 0u64 {
         let cap = buf_param_cap(f.params.len())
@@ -105,7 +140,7 @@ priv fn buf_clean_param_mask_with(f: BirFunction, want: u64, defs: FreshDefs, cl
         // proved cannot survive alone; surviving bits are still checked individually so
         // `StorePlace`/`LoadPlace`/`SwapPlaces` cannot rely on a sibling parameter.
         if (params & (params - 1u64)) != 0u64 {
-            let all_live = buf_settle(f, params, defs, clean, self_mask)
+            let all_live = buf_settle(types, f, params, defs, clean, self_mask)
             let kept: u64 = 0u64
             for k in 0..cap {
                 if buf_bit_set(params, k) && buf_proved(all_live, f.params[k].slot) { kept = kept | (1u64 << k) }
@@ -114,7 +149,7 @@ priv fn buf_clean_param_mask_with(f: BirFunction, want: u64, defs: FreshDefs, cl
         }
         if params != 0u64 {
             for k in 0..cap {
-                if buf_bit_set(params, k) && buf_proved(buf_settle(f, 1u64 << k, defs, clean, self_mask), f.params[k].slot) { mask = mask | (1u64 << k) }
+                if buf_bit_set(params, k) && buf_proved(buf_settle(types, f, 1u64 << k, defs, clean, self_mask), f.params[k].slot) { mask = mask | (1u64 << k) }
             }
         }
     }
@@ -127,11 +162,11 @@ pub fn buf_clean_seed(f: BirFunction) -> u64 { buf_place_params(f) | BUF_FRESH_R
 
 /// Every `Return` of `f` hands back a fresh value, with `f`'s parameters unproved.
 /// Settling the slots (`buf_settle`) runs only when some `Return` value's answer reads them.
-priv fn buf_returns_fresh(f: BirFunction, defs: FreshDefs, clean: CleanLookup, self_mask: Option<u64>) -> bool {
+priv fn buf_returns_fresh(types: [BirTypeNode], f: BirFunction, defs: FreshDefs, clean: CleanLookup, self_mask: Option<u64>) -> bool {
     let reads_live = false
     for b in f.blocks {
         if b.term is BirTerminator.Return { value, .. } {
-            match buf_fresh_reg_shallow_with(f, defs, clean, self_mask, value) {
+            match buf_fresh_reg_shallow_with(types, f, defs, clean, self_mask, value) {
                 FreshAnswer.No => return false
                 FreshAnswer.Yes => ()
                 FreshAnswer.Live => { reads_live = true }
@@ -139,9 +174,9 @@ priv fn buf_returns_fresh(f: BirFunction, defs: FreshDefs, clean: CleanLookup, s
         }
     }
     if !reads_live { return true }
-    let live = buf_settle(f, 0, defs, clean, self_mask)
+    let live = buf_settle(types, f, 0, defs, clean, self_mask)
     for b in f.blocks {
-        if b.term is BirTerminator.Return { value, .. } && !buf_fresh_reg_with(f, defs, clean, self_mask, live, value, 0) { return false }
+        if b.term is BirTerminator.Return { value, .. } && !buf_fresh_reg_with(types, f, defs, clean, self_mask, live, value, 0) { return false }
     }
     true
 }
@@ -149,13 +184,20 @@ priv fn buf_returns_fresh(f: BirFunction, defs: FreshDefs, clean: CleanLookup, s
 /// `buf_clean_param_mask` with `f`'s calls to itself answered by the mask being proved: start from
 /// every `ParamInout` bit and drop bits until the mask holds against itself.
 pub fn buf_clean_self_mask(f: BirFunction, clean: Map<u32, u64>) -> u64 {
+    let empty_types: Vec<BirTypeNode> = []
+    buf_clean_self_mask_typed(empty_types.view_of(), f, clean)
+}
+
+/// [[buf_clean_self_mask]] with `types` enabled for typed `StorePlace` and `MakeArrayRepeat`
+/// freshness rules.
+pub fn buf_clean_self_mask_typed(types: [BirTypeNode], f: BirFunction, clean: Map<u32, u64>) -> u64 {
     let cur = buf_clean_seed(f)
     if cur == 0u64 { return 0u64 }
     let defs = buf_fresh_defs(f)
     let lookup = CleanLookup.ByMap { clean }
     let go = true
     while go {
-        let next = cur & buf_clean_param_mask_with(f, cur, defs, lookup, Option<u64>.Some(cur))
+        let next = cur & buf_clean_param_mask_with(types, f, cur, defs, lookup, Option<u64>.Some(cur))
         go = next != cur && next != 0u64
         cur = next
     }
@@ -214,6 +256,66 @@ priv fn buf_elem_swap_keeps_handle(place: BirPlace) -> bool {
         }
     }
     saw_index
+}
+
+priv fn buf_ty_is_plain_scalar(node: BirTypeNode) -> bool {
+    node is BirTypeNode.Unit | BirTypeNode.Bool | BirTypeNode.Scalar | BirTypeNode.Simd
+}
+
+priv fn buf_reg_is_plain_scalar(types: [BirTypeNode], f: BirFunction, reg: u32) -> bool {
+    if types.len == 0u64 { return false }
+    let ri = reg.to_u64()
+    if ri >= f.reg_types.len() { return false }
+    let ty = f.reg_types[ri].to_u64()
+    ty < types.len && buf_ty_is_plain_scalar(types[ty])
+}
+
+/// Whether `place` has no `Deref`/`Variant`/`UnionField` and its first non-`Field` projection is
+/// `BirProj.Index` targeting a `BirTypeNode.Buf`, so a `StorePlace` mutates buffer element payload
+/// memory without overwriting any `Field`-only buffer handle of `place.root`.
+priv fn buf_store_keeps_handle(types: [BirTypeNode], f: BirFunction, place: BirPlace) -> bool {
+    if types.len == 0u64 { return false }
+    let ri = place.root.to_u64()
+    if ri >= f.slots.len() { return false }
+    let cur_ty = f.slots[ri].ty
+    let saw_buf_index = false
+    for p in place.projections {
+        match p {
+            BirProj.Field { field_ty, .. } => if !saw_buf_index { cur_ty = field_ty }
+            BirProj.Index { .. } => if !saw_buf_index {
+                let ti = cur_ty.to_u64()
+                if ti >= types.len || !(types[ti] is BirTypeNode.Buf) { return false }
+                saw_buf_index = true
+            }
+            BirProj.Deref { .. } | BirProj.Variant { .. } | BirProj.UnionField { .. } => return false
+        }
+    }
+    saw_buf_index
+}
+
+/// Whether `place` traverses only `Field` and `Array`/`Buf` `Index` steps (no `Deref`, `Variant`,
+/// `UnionField`, or `Slice`) to a plain scalar destination and writes a plain scalar `src`.
+priv fn buf_place_plain_scalar_write(types: [BirTypeNode], f: BirFunction, place: BirPlace, src: u32) -> bool {
+    if types.len == 0u64 { return false }
+    let ri = place.root.to_u64()
+    let si = src.to_u64()
+    if ri >= f.slots.len() || si >= f.reg_types.len() { return false }
+    let src_ty = f.reg_types[si].to_u64()
+    if src_ty >= types.len || !buf_ty_is_plain_scalar(types[src_ty]) { return false }
+    let cur_ty = f.slots[ri].ty
+    for p in place.projections {
+        match p {
+            BirProj.Field { field_ty, .. } => { cur_ty = field_ty }
+            BirProj.Index { elem_ty, .. } => {
+                let ti = cur_ty.to_u64()
+                if ti >= types.len || !(types[ti] is BirTypeNode.Array | BirTypeNode.Buf) { return false }
+                cur_ty = elem_ty
+            }
+            BirProj.Deref { .. } | BirProj.Variant { .. } | BirProj.UnionField { .. } => return false
+        }
+    }
+    let dst_ty = cur_ty.to_u64()
+    dst_ty < types.len && buf_ty_is_plain_scalar(types[dst_ty])
 }
 
 priv fn buf_param_cap(n: u64) -> u64 { if n < 63 { n } else { 63 } }
@@ -279,7 +381,7 @@ priv fn buf_record_op_defs(op: BirOp, bi: u32, ii: u32, mut block: Vec<u32>, mut
     }
 }
 
-priv fn buf_settle(f: BirFunction, seeded: u64, defs: FreshDefs, clean: CleanLookup, self_mask: Option<u64>) -> Vec<u32> {
+priv fn buf_settle(types: [BirTypeNode], f: BirFunction, seeded: u64, defs: FreshDefs, clean: CleanLookup, self_mask: Option<u64>) -> Vec<u32> {
     let live: Vec<u32> = Vec.with_capacity(f.slots.len())
     for i in 0..f.slots.len() {
         let kind = f.slots[i].kind
@@ -296,7 +398,7 @@ priv fn buf_settle(f: BirFunction, seeded: u64, defs: FreshDefs, clean: CleanLoo
         for bi in 0..f.blocks.len() {
             let ni = f.blocks[bi].insts.len()
             for ii in 0..ni {
-                buf_apply_static_writes(f, defs, clean, self_mask, mut live, mut changed, f.blocks[bi].insts[ii].op, mut loc)
+                buf_apply_static_writes(types, f, defs, clean, self_mask, mut live, mut changed, f.blocks[bi].insts[ii].op, mut loc)
             }
         }
         if !changed { break }
@@ -315,8 +417,8 @@ priv fn buf_proved(live: Vec<u32>, s: u32) -> bool {
 /// convention is `Read`: the callee still holds the slot's address and can `CellStore` a static
 /// block through it. Only a `Read` or `Inout` argument into a parameter `clean` marks for a
 /// `Call`'s callee is exempt: that callee names the slot in no op that could. Pure reads are in `buf_keeps_heap`, so they cost nothing.
-priv fn buf_apply_static_writes(f: BirFunction, defs: FreshDefs, clean: CleanLookup, self_mask: Option<u64>, mut live: Vec<u32>, mut changed: bool, op: BirOp, mut loc: LocalOperands) {
-    if buf_keeps_heap(f, defs, clean, self_mask, live, op) { return }
+priv fn buf_apply_static_writes(types: [BirTypeNode], f: BirFunction, defs: FreshDefs, clean: CleanLookup, self_mask: Option<u64>, mut live: Vec<u32>, mut changed: bool, op: BirOp, mut loc: LocalOperands) {
+    if buf_keeps_heap(types, f, defs, clean, self_mask, live, op) { return }
     match op {
         BirOp.SwapPlaces { a, b } => if !((buf_proved(live, a.root) && buf_proved(live, b.root) && buf_field_path(a) && buf_field_path(b))
             || (buf_elem_swap_keeps_handle(a) && buf_elem_swap_keeps_handle(b))) {
@@ -337,13 +439,15 @@ priv fn buf_apply_static_writes(f: BirFunction, defs: FreshDefs, clean: CleanLoo
 
 /// One write op that leaves no static block in the place it names. A grow copies a static block
 /// it must widen onto the heap, and leaves an empty one as it was.
-priv fn buf_keeps_heap(f: BirFunction, defs: FreshDefs, clean: CleanLookup, self_mask: Option<u64>, live: Vec<u32>, op: BirOp) -> bool {
+priv fn buf_keeps_heap(types: [BirTypeNode], f: BirFunction, defs: FreshDefs, clean: CleanLookup, self_mask: Option<u64>, live: Vec<u32>, op: BirOp) -> bool {
     match op {
         BirOp.BufSet { .. } | BirOp.BufPush { .. } | BirOp.BufPushWithinCap { .. } | BirOp.BufGet { .. } | BirOp.BufLen { .. } | BirOp.LoadPlace { .. }
         | BirOp.TakeSlot { .. } | BirOp.DropSlot { .. } | BirOp.CheckBounds { .. } | BirOp.SliceLen { .. }
         | BirOp.StoreLe { .. } | BirOp.VolatileZero { .. } | BirOp.BufCopyBytes { .. } | BirOp.BufSlice { .. } | BirOp.BufStrView { .. }
         | BirOp.BufPop { .. } | BirOp.BufTruncate { .. } | BirOp.BufDropFrom { .. } | BirOp.BufIntoStr { .. } | BirOp.BufGrowU8 { .. } => true
-        BirOp.StorePlace { src, .. } => buf_fresh_reg_with(f, defs, clean, self_mask, live, src, 0)
+        BirOp.StorePlace { place, src } => (buf_field_path(place) && buf_fresh_reg_with(types, f, defs, clean, self_mask, live, src, 0))
+            || buf_store_keeps_handle(types, f, place)
+            || buf_place_plain_scalar_write(types, f, place, src)
         _ => false
     }
 }
@@ -391,11 +495,12 @@ priv enum FreshLive {
 
 /// Shared freshness check for both `buf_fresh_reg` (`FreshLive.Settled`) and
 /// `buf_fresh_reg_shallow` (`FreshLive.Shallow`), keeping their op lists and check order identical.
-priv fn buf_fresh_reg_answer(f: BirFunction, defs: FreshDefs, clean: CleanLookup, self_mask: Option<u64>, live: FreshLive, reg: u32) -> FreshAnswer {
+priv fn buf_fresh_reg_answer(types: [BirTypeNode], f: BirFunction, defs: FreshDefs, clean: CleanLookup, self_mask: Option<u64>, live: FreshLive, reg: u32) -> FreshAnswer {
     match live {
         FreshLive.Settled { depth, .. } => if depth > 8 { return FreshAnswer.No }
         FreshLive.Shallow => ()
     }
+    if buf_reg_is_plain_scalar(types, f, reg) { return FreshAnswer.Yes }
     let ri = reg.to_u64()
     if ri >= defs.block.len() || defs.edited.get(ri) { return FreshAnswer.No }
     let bi = defs.block[ri]
@@ -422,41 +527,51 @@ priv fn buf_fresh_reg_answer(f: BirFunction, defs: FreshDefs, clean: CleanLookup
         BirOp.Call { callee, .. } => if (buf_callee_mask(clean, f.def, self_mask, callee) & BUF_FRESH_RET) != 0u64 { FreshAnswer.Yes } else { FreshAnswer.No }
         BirOp.MakeStruct { fields, .. } => match live {
             FreshLive.Shallow => FreshAnswer.Live
-            FreshLive.Settled { live: slots, depth } => if buf_fresh_all(f, defs, clean, self_mask, slots, fields, depth) { FreshAnswer.Yes } else { FreshAnswer.No }
+            FreshLive.Settled { live: slots, depth } => if buf_fresh_all(types, f, defs, clean, self_mask, slots, fields, depth) { FreshAnswer.Yes } else { FreshAnswer.No }
         }
         BirOp.MakeTuple { elems, .. } => match live {
             FreshLive.Shallow => FreshAnswer.Live
-            FreshLive.Settled { live: slots, depth } => if buf_fresh_all(f, defs, clean, self_mask, slots, elems, depth) { FreshAnswer.Yes } else { FreshAnswer.No }
+            FreshLive.Settled { live: slots, depth } => if buf_fresh_all(types, f, defs, clean, self_mask, slots, elems, depth) { FreshAnswer.Yes } else { FreshAnswer.No }
+        }
+        BirOp.MakeArrayRepeat { len, elem, .. } => if len == 0u32 {
+            FreshAnswer.Yes
+        } else {
+            match live {
+                FreshLive.Shallow => FreshAnswer.Live
+                FreshLive.Settled { live: slots, depth } => if buf_fresh_reg_with(types, f, defs, clean, self_mask, slots, elem, depth + 1) { FreshAnswer.Yes } else { FreshAnswer.No }
+            }
         }
         _ => FreshAnswer.No
     }
 }
 
 /// `reg` is a `BufNew` (empty), a `BufFilled` (empty or heap), a value that holds no buffer, a
-/// call to a `BUF_FRESH_RET` callee, a read of a slot `live` proves (through fields), or a struct
-/// or tuple of those, and no loan rewrites it before it is stored; `depth` bounds the walk. A
-/// slot read may be a move, a copy or a borrow of the slot's value, none of which is static.
+/// call to a `BUF_FRESH_RET` callee, a read of a slot `live` proves (through fields), or a struct,
+/// tuple, or repeated array of those, and no loan rewrites it before it is stored; `depth` bounds
+/// the walk. A slot read may be a move, a copy or a borrow of the slot's value, none of which is static.
 priv fn buf_fresh_reg(f: BirFunction, defs: FreshDefs, clean: Map<u32, u64>, self_mask: Option<u64>, live: Vec<u32>, reg: u32, depth: u32) -> bool {
-    buf_fresh_reg_with(f, defs, CleanLookup.ByMap { clean }, self_mask, live, reg, depth)
+    let empty_types: Vec<BirTypeNode> = []
+    buf_fresh_reg_with(empty_types.view_of(), f, defs, CleanLookup.ByMap { clean }, self_mask, live, reg, depth)
 }
 
-priv fn buf_fresh_reg_with(f: BirFunction, defs: FreshDefs, clean: CleanLookup, self_mask: Option<u64>, live: Vec<u32>, reg: u32, depth: u32) -> bool {
-    buf_fresh_reg_answer(f, defs, clean, self_mask, FreshLive.Settled { live, depth }, reg) is FreshAnswer.Yes
+priv fn buf_fresh_reg_with(types: [BirTypeNode], f: BirFunction, defs: FreshDefs, clean: CleanLookup, self_mask: Option<u64>, live: Vec<u32>, reg: u32, depth: u32) -> bool {
+    buf_fresh_reg_answer(types, f, defs, clean, self_mask, FreshLive.Settled { live, depth }, reg) is FreshAnswer.Yes
 }
 
 /// `buf_fresh_reg(f, defs, clean, self_mask, live, reg, 0)` without `live`: the same checks in
 /// the same order, answering `Live` where it would read a slot `live` proves (a slot read, or a
-/// struct or tuple whose parts may be one).
+/// struct, tuple, or repeated array whose parts may be one).
 priv fn buf_fresh_reg_shallow(f: BirFunction, defs: FreshDefs, clean: Map<u32, u64>, self_mask: Option<u64>, reg: u32) -> FreshAnswer {
-    buf_fresh_reg_shallow_with(f, defs, CleanLookup.ByMap { clean }, self_mask, reg)
+    let empty_types: Vec<BirTypeNode> = []
+    buf_fresh_reg_shallow_with(empty_types.view_of(), f, defs, CleanLookup.ByMap { clean }, self_mask, reg)
 }
 
-priv fn buf_fresh_reg_shallow_with(f: BirFunction, defs: FreshDefs, clean: CleanLookup, self_mask: Option<u64>, reg: u32) -> FreshAnswer {
-    buf_fresh_reg_answer(f, defs, clean, self_mask, FreshLive.Shallow, reg)
+priv fn buf_fresh_reg_shallow_with(types: [BirTypeNode], f: BirFunction, defs: FreshDefs, clean: CleanLookup, self_mask: Option<u64>, reg: u32) -> FreshAnswer {
+    buf_fresh_reg_answer(types, f, defs, clean, self_mask, FreshLive.Shallow, reg)
 }
 
 /// Every register in `regs` is fresh.
-priv fn buf_fresh_all(f: BirFunction, defs: FreshDefs, clean: CleanLookup, self_mask: Option<u64>, live: Vec<u32>, regs: Vec<u32>, depth: u32) -> bool {
-    for r in regs { if !buf_fresh_reg_with(f, defs, clean, self_mask, live, r, depth + 1) { return false } }
+priv fn buf_fresh_all(types: [BirTypeNode], f: BirFunction, defs: FreshDefs, clean: CleanLookup, self_mask: Option<u64>, live: Vec<u32>, regs: Vec<u32>, depth: u32) -> bool {
+    for r in regs { if !buf_fresh_reg_with(types, f, defs, clean, self_mask, live, r, depth + 1) { return false } }
     true
 }

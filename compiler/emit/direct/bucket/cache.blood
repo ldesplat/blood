@@ -2,9 +2,9 @@
 /// and incremental patch validation for closed-world buffer facts in `direct_bucket.blood`.
 namespace blood.emit;
 
-priv const BUF_FACTS_FILE_DOMAIN: str = "k2.emit.buf-facts.v1"
-priv const BUF_FACTS_GRAPH_DOMAIN: str = "k2.emit.buf-facts-graph.v3"
-/// Rows per `k2.emit.buf-facts-graph.v3` chunk digest: fixed, so the key never depends on `workers`.
+priv const BUF_FACTS_FILE_DOMAIN: str = "k2.emit.buf-facts.v2"
+priv const BUF_FACTS_GRAPH_DOMAIN: str = "k2.emit.buf-facts-graph.v4"
+/// Rows per `k2.emit.buf-facts-graph.v4` chunk digest: fixed, so the key never depends on `workers`.
 priv const BUF_FACTS_GRAPH_CHUNK: u64 = 1024u64
 priv const BUF_FACTS_MAX_BYTES: u64 = 67108864u64
 /// Leading scratch bytes reserved before the packed `CachedBufFacts` body so the varint
@@ -539,7 +539,7 @@ priv fn patch_check_buf_facts(
         let seed = compiler.buf_clean_seed(dec.function)
         let old_clean = clean_map.get_cloned(mu.id) ?? 0u64
         if old_clean != seed { return false }
-        let new_clean = compiler.buf_clean_param_mask(dec.function, emit_direct_ref_masks(dec.refs, clean_map))
+        let new_clean = compiler.buf_clean_param_mask_typed(dec.types.view_of(), dec.function, emit_direct_ref_masks(dec.refs, clean_map))
         if new_clean != old_clean { return false }
         let own_ns = ns_map.get_cloned(mu.id) ?? 0u64
         if own_ns != 0u64 && !emit_buf_unit_seedable(dec, mu.counted, own_ns) {
@@ -553,7 +553,7 @@ priv fn patch_check_buf_facts(
                 if (ns_map.get_cloned(tid) ?? 0u64) != 0u64 || shrunk_seeds.contains(tid) { return false }
             }
             let roots: Vec<u32> = if has_ns_ref {
-                compiler.buf_never_static_roots(dec.function, own_ns, emit_direct_ref_masks(dec.refs, clean_map))
+                compiler.buf_never_static_roots_typed(dec.types.view_of(), dec.function, own_ns, emit_direct_ref_masks(dec.refs, clean_map))
             } else {
                 Vec.new<u32>()
             }
@@ -598,7 +598,7 @@ priv fn patch_check_buf_facts(
 }
 
 /// Disk-cached wrapper around `emit_direct_global_buf_facts_walked` keyed on `inp.table.emitter`, mode,
-/// runtime set, `plan.roots`, `plan.nodes` and sorted unit graph (`k2.emit.buf-facts-graph.v3`:
+/// runtime set, `plan.roots`, `plan.nodes` and sorted unit graph (`k2.emit.buf-facts-graph.v4`:
 /// fixed 1024-row chunk digests under one root, hashed across `PoolTasks`),
 /// reusing sealed `LeafBufFacts` on 0-edit warm builds and verifying up to 64 body-only edits via
 /// `patch_check_buf_facts` before falling back to a full recompute. Bypassed on cold-oracle,

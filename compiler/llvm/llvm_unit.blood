@@ -253,8 +253,8 @@ priv fn emit_unit_body_in(input: UnitInput, move f: BirFunction, m: BirModule, m
     if has_leaves {
         for li in 0..n_leaves { if fn_may_read_never_static(input.leaves[li].function) { need_ns_leaves = true; break } }
     }
-    let clean: Map<u32, u64> = if need_ns_f || need_ns_leaves { unit_buf_clean_in(callee_clean, f, unit_refs_has_callee(refs, f.def)) } else { Map.new() }
-    let ns_roots: Vec<u32> = if need_ns_f { buf_never_static_roots(f, input.never_static_params, clean) } else { Vec.new() }
+    let clean: Map<u32, u64> = if need_ns_f || need_ns_leaves { unit_buf_clean_in(m.types.view_of(), callee_clean, f, unit_refs_has_callee(refs, f.def)) } else { Map.new() }
+    let ns_roots: Vec<u32> = if need_ns_f { buf_never_static_roots_typed(m.types.view_of(), f, input.never_static_params, clean) } else { Vec.new() }
     let with_cap_defs: Vec<u32> = move callee_with_cap
     if has_leaves {
         for li in 0..n_leaves {

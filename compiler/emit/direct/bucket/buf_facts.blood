@@ -193,14 +193,14 @@ priv fn emit_direct_clean_masks(ids: Vec<blood.link.UnitId>, decs: Vec<blood.lin
     let rev_slot = Map.new<blood.link.UnitId, u64>()
     let rev_lists: Vec<Vec<u64>> = []
     for i in dec_seeded {
-        if emit_direct_clean_drop(mut clean, ids[i], decs[i].function, decs[i].refs) { initial_changed.push(ids[i]) }
+        if emit_direct_clean_drop(mut clean, ids[i], decs[i].types.view_of(), decs[i].function, decs[i].refs) { initial_changed.push(ids[i]) }
         if (clean.get_cloned(ids[i]) ?? 0u64) != 0u64 {
             let ni = nodes.len()
             if emit_direct_record_rev(decs[i].refs, clean, ni, mut rev_slot, mut rev_lists) { nodes.push(CleanNode.Dec { idx: i }) }
         }
     }
     for i in leaf_seeded {
-        if emit_direct_clean_drop(mut clean, leaves[i].id, leaves[i].function, leaves[i].refs) { initial_changed.push(leaves[i].id) }
+        if emit_direct_clean_drop(mut clean, leaves[i].id, leaves[i].types.view_of(), leaves[i].function, leaves[i].refs) { initial_changed.push(leaves[i].id) }
         if (clean.get_cloned(leaves[i].id) ?? 0u64) != 0u64 {
             let ni = nodes.len()
             if emit_direct_record_rev(leaves[i].refs, clean, ni, mut rev_slot, mut rev_lists) { nodes.push(CleanNode.Leaf { idx: i }) }
@@ -214,8 +214,8 @@ priv fn emit_direct_clean_masks(ids: Vec<blood.link.UnitId>, decs: Vec<blood.lin
         let ni = work.pop() ?? break
         in_work[ni] = false
         let (id, dropped) = match nodes[ni] {
-            CleanNode.Dec { idx } => (ids[idx], (clean.get_cloned(ids[idx]) ?? 0u64) != 0u64 && emit_direct_clean_drop(mut clean, ids[idx], decs[idx].function, decs[idx].refs))
-            CleanNode.Leaf { idx } => (leaves[idx].id, (clean.get_cloned(leaves[idx].id) ?? 0u64) != 0u64 && emit_direct_clean_drop(mut clean, leaves[idx].id, leaves[idx].function, leaves[idx].refs))
+            CleanNode.Dec { idx } => (ids[idx], (clean.get_cloned(ids[idx]) ?? 0u64) != 0u64 && emit_direct_clean_drop(mut clean, ids[idx], decs[idx].types.view_of(), decs[idx].function, decs[idx].refs))
+            CleanNode.Leaf { idx } => (leaves[idx].id, (clean.get_cloned(leaves[idx].id) ?? 0u64) != 0u64 && emit_direct_clean_drop(mut clean, leaves[idx].id, leaves[idx].types.view_of(), leaves[idx].function, leaves[idx].refs))
         }
         if dropped { emit_direct_enqueue_callers(id, rev_slot, rev_lists, mut in_work, mut work) }
     }
@@ -223,10 +223,10 @@ priv fn emit_direct_clean_masks(ids: Vec<blood.link.UnitId>, decs: Vec<blood.lin
 }
 
 /// One body's step toward the fixed point; `true` when its mask lost a bit.
-priv fn emit_direct_clean_drop(mut clean: Map<blood.link.UnitId, u64>, id: blood.link.UnitId, f: compiler.BirFunction, refs: Vec<Option<blood.link.DefRef>>) -> bool {
+priv fn emit_direct_clean_drop(mut clean: Map<blood.link.UnitId, u64>, id: blood.link.UnitId, types: [compiler.BirTypeNode], f: compiler.BirFunction, refs: Vec<Option<blood.link.DefRef>>) -> bool {
     let cur = clean.get_cloned(id) ?? 0u64
     if cur == 0u64 { return false }
-    let next = cur & compiler.buf_clean_param_mask_in(f, cur, emit_direct_ref_masks(refs, clean))
+    let next = cur & compiler.buf_clean_param_mask_in_typed(types, f, cur, emit_direct_ref_masks(refs, clean))
     if next == cur { return false }
     clean.insert(id, next)
     true
@@ -284,10 +284,10 @@ priv fn emit_direct_never_static(ids: Vec<blood.link.UnitId>, decs: Vec<blood.li
         if !emit_direct_refs_any_key(decs[i].refs, ns) { continue }
         let own = ns.get_cloned(ids[i]) ?? 0u64
         if own == 0u64 {
-            let _ = emit_direct_never_static_sites(mut sites, 0u64, decs[i].function, decs[i].refs, ns, emit_direct_ref_masks(decs[i].refs, clean))
+            let _ = emit_direct_never_static_sites(mut sites, 0u64, decs[i].types.view_of(), decs[i].function, decs[i].refs, ns, emit_direct_ref_masks(decs[i].refs, clean))
         } else {
             let ref_masks = emit_direct_ref_masks(decs[i].refs, clean)
-            if emit_direct_never_static_sites(mut sites, own, decs[i].function, decs[i].refs, ns, ref_masks) {
+            if emit_direct_never_static_sites(mut sites, own, decs[i].types.view_of(), decs[i].function, decs[i].refs, ns, ref_masks) {
                 caller_slot.insert(ids[i], caller_decs.len())
                 caller_decs.push(i)
                 caller_ref_masks.push(move ref_masks)
@@ -296,7 +296,7 @@ priv fn emit_direct_never_static(ids: Vec<blood.link.UnitId>, decs: Vec<blood.li
     }
     for i in leaf_idxs {
         if emit_direct_refs_any_key(leaves[i].refs, ns) {
-            let _ = emit_direct_never_static_sites(mut sites, 0u64, leaves[i].function, leaves[i].refs, ns, emit_direct_ref_masks(leaves[i].refs, clean))
+            let _ = emit_direct_never_static_sites(mut sites, 0u64, leaves[i].types.view_of(), leaves[i].function, leaves[i].refs, ns, emit_direct_ref_masks(leaves[i].refs, clean))
         }
     }
     let in_work = Vec.filled<bool>(caller_decs.len(), false)
@@ -317,7 +317,7 @@ priv fn emit_direct_never_static(ids: Vec<blood.link.UnitId>, decs: Vec<blood.li
         in_work[ci] = false
         let di = caller_decs[ci]
         let own = ns.get_cloned(ids[di]) ?? 0u64
-        let roots = compiler.buf_never_static_roots(decs[di].function, own, caller_ref_masks[ci])
+        let roots = compiler.buf_never_static_roots_typed(decs[di].types.view_of(), decs[di].function, own, caller_ref_masks[ci])
         for bl in decs[di].function.blocks {
             for inst in bl.insts {
                 if inst.op is compiler.BirOp.Call { callee, args, .. }
@@ -357,8 +357,8 @@ priv fn emit_buf_and_site(mut sites: Map<blood.link.UnitId, u64>, t: blood.link.
 /// call sites of the parameters each passes a never-static root, using precomputed `ref_masks`.
 /// `own` seeds the body's own bits (only a private member has any: `ns` holds no other key).
 /// Returns `true` when at least one direct call targets a live `ns` member.
-priv fn emit_direct_never_static_sites(mut sites: Map<blood.link.UnitId, u64>, own: u64, f: compiler.BirFunction, refs: Vec<Option<blood.link.DefRef>>, ns: Map<blood.link.UnitId, u64>, ref_masks: Map<u32, u64>) -> bool {
-    let roots = compiler.buf_never_static_roots(f, own, ref_masks)
+priv fn emit_direct_never_static_sites(mut sites: Map<blood.link.UnitId, u64>, own: u64, types: [compiler.BirTypeNode], f: compiler.BirFunction, refs: Vec<Option<blood.link.DefRef>>, ns: Map<blood.link.UnitId, u64>, ref_masks: Map<u32, u64>) -> bool {
+    let roots = compiler.buf_never_static_roots_typed(types, f, own, ref_masks)
     let called_live = false
     for bl in f.blocks {
         for inst in bl.insts {
