@@ -13,10 +13,218 @@ priv struct DirectBufFacts { priv clean: Map<blood.link.UnitId, u64>, priv never
 /// `internal` and it is not step-counted: every direct call to it is then in this shard. A leaf is
 /// never private.
 priv fn emit_direct_buf_facts(ids: Vec<blood.link.UnitId>, counted: Vec<bool>, decs: Vec<blood.link.DecodedClosed>, leaves: Vec<blood.link.DirectLeafCandidate>, leaf_idxs: Vec<u64>, private_ids: Set<blood.link.UnitId>) -> DirectBufFacts {
+    let empty_noms = Set.new<blood.link.LayoutId>()
+    emit_direct_buf_facts_with_noms(ids, counted, decs, leaves, leaf_idxs, private_ids, empty_noms)
+}
+
+/// [[emit_direct_buf_facts]] with `nominals` used to prove buffer-free struct/enum types.
+priv fn emit_direct_buf_facts_with_nominals(
+    ids: Vec<blood.link.UnitId>,
+    counted: Vec<bool>,
+    decs: Vec<blood.link.DecodedClosed>,
+    leaves: Vec<blood.link.DirectLeafCandidate>,
+    leaf_idxs: Vec<u64>,
+    private_ids: Set<blood.link.UnitId>,
+    nominals: Map<blood.link.LayoutId, blood.link.NominalLayout>,
+) -> DirectBufFacts {
+    let no_buf_noms = emit_no_buf_nominals_map(nominals)
+    emit_direct_buf_facts_with_noms(ids, counted, decs, leaves, leaf_idxs, private_ids, no_buf_noms)
+}
+
+priv fn emit_direct_buf_facts_with_noms(
+    ids: Vec<blood.link.UnitId>,
+    counted: Vec<bool>,
+    decs: Vec<blood.link.DecodedClosed>,
+    leaves: Vec<blood.link.DirectLeafCandidate>,
+    leaf_idxs: Vec<u64>,
+    private_ids: Set<blood.link.UnitId>,
+    no_buf_noms: Set<blood.link.LayoutId>,
+) -> DirectBufFacts {
     let private = Set.new<blood.link.UnitId>()
     for i in 0..ids.len() { if private_ids.contains(ids[i]) && !counted[i] { private.insert(ids[i]); () } }
-    let clean = emit_direct_clean_masks(ids, decs, leaves, leaf_idxs)
-    DirectBufFacts { never_static: emit_direct_never_static(ids, decs, leaves, leaf_idxs, private, clean), clean }
+    let dec_no_bufs: Vec<Vec<bool>> = [emit_unit_no_buf_types(decs[i].types.view_of(), decs[i].refs.view_of(), no_buf_noms) for i in 0..decs.len()]
+    let clean = emit_direct_clean_masks_with(ids, decs, dec_no_bufs, leaves, leaf_idxs, no_buf_noms)
+    DirectBufFacts { never_static: emit_direct_never_static_with(ids, decs, dec_no_bufs, leaves, leaf_idxs, no_buf_noms, private, clean), clean }
+}
+
+@derive(Copy)
+priv enum NomLookup {
+    ByMap { nominals: view Map<blood.link.LayoutId, blood.link.NominalLayout> }
+    BySlice { nominals: view [blood.link.NominalLayout], idx_of_id: view Map<blood.link.LayoutId, u64> }
+}
+
+priv fn emit_nom_lookup_get(lookup: NomLookup, id: blood.link.LayoutId) -> Option<view blood.link.NominalLayout> {
+    match lookup {
+        NomLookup.ByMap { nominals } => nominals.get_view(id)
+        NomLookup.BySlice { nominals, idx_of_id } => match idx_of_id.get_cloned(id) {
+            Option.Some(i) => if i < nominals.len { Option.Some(nominals[i]) } else { Option.None }
+            Option.None => Option.None
+        }
+    }
+}
+
+priv fn emit_nom_id(nom: blood.link.NominalLayout) -> blood.link.LayoutId {
+    match nom {
+        blood.link.NominalLayout.Struct { id, .. } => id
+        blood.link.NominalLayout.Enum { id, .. } => id
+    }
+}
+
+priv fn emit_nom_ty_no_buf(
+    types: [compiler.BirTypeNode],
+    defs: [blood.link.LayoutId],
+    ty: u32,
+    lookup: NomLookup,
+    mut memo: Map<blood.link.LayoutId, u8>,
+    depth: u32,
+) -> bool {
+    if depth > 64u32 { return false }
+    let ti = ty.to_u64()
+    if ti >= types.len { return false }
+    match types[ti] {
+        compiler.BirTypeNode.Unit | compiler.BirTypeNode.Bool | compiler.BirTypeNode.Scalar | compiler.BirTypeNode.Simd => true
+        compiler.BirTypeNode.Tuple { items } => {
+            for item in items {
+                if !emit_nom_ty_no_buf(types, defs, item, lookup, mut memo, depth + 1u32) { return false }
+            }
+            true
+        }
+        compiler.BirTypeNode.Array { elem, len } => len == 0u32 || emit_nom_ty_no_buf(types, defs, elem, lookup, mut memo, depth + 1u32)
+        compiler.BirTypeNode.Struct { def } | compiler.BirTypeNode.Enum { def } => {
+            let di = def.to_u64()
+            di < defs.len && emit_nom_is_no_buf(defs[di], lookup, mut memo, depth + 1u32)
+        }
+        compiler.BirTypeNode.Buf | compiler.BirTypeNode.Str | compiler.BirTypeNode.Slice | compiler.BirTypeNode.View
+        | compiler.BirTypeNode.Mut | compiler.BirTypeNode.Fn | compiler.BirTypeNode.Closure | compiler.BirTypeNode.RuntimeCell => false
+    }
+}
+
+priv fn emit_nom_is_no_buf(
+    id: blood.link.LayoutId,
+    lookup: NomLookup,
+    mut memo: Map<blood.link.LayoutId, u8>,
+    depth: u32,
+) -> bool {
+    if depth > 64u32 { return false }
+    match memo.get_cloned(id) {
+        Option.Some(2u8) => return true
+        Option.Some(_) => return false
+        Option.None => ()
+    }
+    let Option.Some(nom) = emit_nom_lookup_get(lookup, id) else {
+        memo.insert(id, 3u8)
+        return false
+    }
+    memo.insert(id, 1u8)
+    let ok = match nom {
+        blood.link.NominalLayout.Struct { fields, field_ranges, types, defs, repr, .. } => {
+            if repr is compiler.BirRepr.Union || compiler.is_std_box_struct(fields, field_ranges, types) {
+                false
+            } else {
+                let all_ok = true
+                for fld in fields {
+                    if !emit_nom_ty_no_buf(types.view_of(), defs.view_of(), fld.ty, lookup, mut memo, depth + 1u32) { all_ok = false; break }
+                }
+                all_ok
+            }
+        }
+        blood.link.NominalLayout.Enum { variants, types, defs, repr, .. } => {
+            if repr is compiler.BirRepr.Union {
+                false
+            } else {
+                let all_ok = true
+                for v in variants {
+                    for fld in v.fields {
+                        if !emit_nom_ty_no_buf(types.view_of(), defs.view_of(), fld.ty, lookup, mut memo, depth + 1u32) { all_ok = false; break }
+                    }
+                    if !all_ok { break }
+                }
+                all_ok
+            }
+        }
+    }
+    memo.insert(id, if ok { 2u8 } else { 3u8 })
+    ok
+}
+
+/// Nominal `LayoutId`s provably containing no `Buf`/`Str`/`Slice`/`View`/`Mut`/`Fn`/`Closure`/
+/// `RuntimeCell`/`Box`/`Union`/cycles (missing refs and cycles fail closed).
+priv fn emit_no_buf_nominals_map(nominals: Map<blood.link.LayoutId, blood.link.NominalLayout>) -> Set<blood.link.LayoutId> {
+    let out = Set.new<blood.link.LayoutId>()
+    if nominals.len() == 0u64 { return out }
+    let memo = Map.with_capacity<blood.link.LayoutId, u8>(nominals.len())
+    let lookup = NomLookup.ByMap { nominals }
+    for id in nominals.keys_view() {
+        if emit_nom_is_no_buf(id, lookup, mut memo, 0u32) { out.insert(id); () }
+    }
+    out
+}
+
+/// Slice counterpart of [[emit_no_buf_nominals_map]] avoiding `NominalLayout` clones.
+priv fn emit_no_buf_nominals_slice(nominals: [blood.link.NominalLayout]) -> Set<blood.link.LayoutId> {
+    let out = Set.new<blood.link.LayoutId>()
+    if nominals.len == 0u64 { return out }
+    let idx_of_id = Map.with_capacity<blood.link.LayoutId, u64>(nominals.len)
+    for i in 0..nominals.len { idx_of_id.insert(emit_nom_id(nominals[i]), i) }
+    let memo = Map.with_capacity<blood.link.LayoutId, u8>(nominals.len)
+    let lookup = NomLookup.BySlice { nominals, idx_of_id }
+    for i in 0..nominals.len {
+        let id = emit_nom_id(nominals[i])
+        if emit_nom_is_no_buf(id, lookup, mut memo, 0u32) { out.insert(id); () }
+    }
+    out
+}
+
+priv fn emit_unit_ty_no_buf(
+    types: [compiler.BirTypeNode],
+    refs: [Option<blood.link.DefRef>],
+    no_buf_noms: Set<blood.link.LayoutId>,
+    mut memo: Vec<u8>,
+    ty: u32,
+    depth: u32,
+) -> bool {
+    if depth > 64u32 { return false }
+    let ti = ty.to_u64()
+    if ti >= types.len { return false }
+    let cur = memo[ti]
+    if cur == 2u8 { return true }
+    if cur == 3u8 || cur == 1u8 { return false }
+    memo[ti] = 1u8
+    let ok = match types[ti] {
+        compiler.BirTypeNode.Unit | compiler.BirTypeNode.Bool | compiler.BirTypeNode.Scalar | compiler.BirTypeNode.Simd => true
+        compiler.BirTypeNode.Tuple { items } => {
+            let all_ok = true
+            for item in items {
+                if !emit_unit_ty_no_buf(types, refs, no_buf_noms, mut memo, item, depth + 1u32) { all_ok = false; break }
+            }
+            all_ok
+        }
+        compiler.BirTypeNode.Array { elem, len } => len == 0u32 || emit_unit_ty_no_buf(types, refs, no_buf_noms, mut memo, elem, depth + 1u32)
+        compiler.BirTypeNode.Struct { def } | compiler.BirTypeNode.Enum { def } => {
+            let di = def.to_u64()
+            di < refs.len && refs[di] is Option.Some(blood.link.DefRef.Layout { id }) && no_buf_noms.contains(id)
+        }
+        compiler.BirTypeNode.Buf | compiler.BirTypeNode.Str | compiler.BirTypeNode.Slice | compiler.BirTypeNode.View
+        | compiler.BirTypeNode.Mut | compiler.BirTypeNode.Fn | compiler.BirTypeNode.Closure | compiler.BirTypeNode.RuntimeCell => false
+    }
+    memo[ti] = if ok { 2u8 } else { 3u8 }
+    ok
+}
+
+/// Per-type-index `no_buf` table for one decoded unit against precomputed `no_buf_noms`.
+priv fn emit_unit_no_buf_types(
+    types: [compiler.BirTypeNode],
+    refs: [Option<blood.link.DefRef>],
+    no_buf_noms: Set<blood.link.LayoutId>,
+) -> Vec<bool> {
+    let n = types.len
+    let out: Vec<bool> = Vec.with_capacity(n)
+    if n == 0u64 { return out }
+    let memo: Vec<u8> = Vec.filled(n, 0u8)
+    for i in 0..n {
+        out.push(emit_unit_ty_no_buf(types, refs, no_buf_noms, mut memo, i.to_u32(), 0u32))
+    }
+    out
 }
 
 priv fn emit_direct_ty_is_buf_or_wrapper(types: Vec<compiler.BirTypeNode>, refs: Vec<Option<blood.link.DefRef>>, nominals: Map<blood.link.LayoutId, blood.link.NominalLayout>, ty: u32) -> bool {
@@ -176,6 +384,12 @@ priv fn emit_direct_enqueue_callers(
 /// the others'. A callee outside the shard has no mask, so passing a root to it un-proves the
 /// root, and its result is never fresh.
 priv fn emit_direct_clean_masks(ids: Vec<blood.link.UnitId>, decs: Vec<blood.link.DecodedClosed>, leaves: Vec<blood.link.DirectLeafCandidate>, leaf_idxs: Vec<u64>) -> Map<blood.link.UnitId, u64> {
+    let dec_no_bufs: Vec<Vec<bool>> = [Vec.new<bool>() for _i in 0..decs.len()]
+    let empty_noms = Set.new<blood.link.LayoutId>()
+    emit_direct_clean_masks_with(ids, decs, dec_no_bufs, leaves, leaf_idxs, empty_noms)
+}
+
+priv fn emit_direct_clean_masks_with(ids: Vec<blood.link.UnitId>, decs: Vec<blood.link.DecodedClosed>, dec_no_bufs: Vec<Vec<bool>>, leaves: Vec<blood.link.DirectLeafCandidate>, leaf_idxs: Vec<u64>, no_buf_noms: Set<blood.link.LayoutId>) -> Map<blood.link.UnitId, u64> {
     let clean = Map.new<blood.link.UnitId, u64>()
     let dec_seeded: Vec<u64> = []
     for i in 0..decs.len() {
@@ -193,14 +407,15 @@ priv fn emit_direct_clean_masks(ids: Vec<blood.link.UnitId>, decs: Vec<blood.lin
     let rev_slot = Map.new<blood.link.UnitId, u64>()
     let rev_lists: Vec<Vec<u64>> = []
     for i in dec_seeded {
-        if emit_direct_clean_drop(mut clean, ids[i], decs[i].types.view_of(), decs[i].function, decs[i].refs) { initial_changed.push(ids[i]) }
+        if emit_direct_clean_drop(mut clean, ids[i], decs[i].types.view_of(), dec_no_bufs[i].view_of(), decs[i].function, decs[i].refs) { initial_changed.push(ids[i]) }
         if (clean.get_cloned(ids[i]) ?? 0u64) != 0u64 {
             let ni = nodes.len()
             if emit_direct_record_rev(decs[i].refs, clean, ni, mut rev_slot, mut rev_lists) { nodes.push(CleanNode.Dec { idx: i }) }
         }
     }
     for i in leaf_seeded {
-        if emit_direct_clean_drop(mut clean, leaves[i].id, leaves[i].types.view_of(), leaves[i].function, leaves[i].refs) { initial_changed.push(leaves[i].id) }
+        let lnb = emit_unit_no_buf_types(leaves[i].types.view_of(), leaves[i].refs.view_of(), no_buf_noms)
+        if emit_direct_clean_drop(mut clean, leaves[i].id, leaves[i].types.view_of(), lnb.view_of(), leaves[i].function, leaves[i].refs) { initial_changed.push(leaves[i].id) }
         if (clean.get_cloned(leaves[i].id) ?? 0u64) != 0u64 {
             let ni = nodes.len()
             if emit_direct_record_rev(leaves[i].refs, clean, ni, mut rev_slot, mut rev_lists) { nodes.push(CleanNode.Leaf { idx: i }) }
@@ -214,8 +429,11 @@ priv fn emit_direct_clean_masks(ids: Vec<blood.link.UnitId>, decs: Vec<blood.lin
         let ni = work.pop() ?? break
         in_work[ni] = false
         let (id, dropped) = match nodes[ni] {
-            CleanNode.Dec { idx } => (ids[idx], (clean.get_cloned(ids[idx]) ?? 0u64) != 0u64 && emit_direct_clean_drop(mut clean, ids[idx], decs[idx].types.view_of(), decs[idx].function, decs[idx].refs))
-            CleanNode.Leaf { idx } => (leaves[idx].id, (clean.get_cloned(leaves[idx].id) ?? 0u64) != 0u64 && emit_direct_clean_drop(mut clean, leaves[idx].id, leaves[idx].types.view_of(), leaves[idx].function, leaves[idx].refs))
+            CleanNode.Dec { idx } => (ids[idx], (clean.get_cloned(ids[idx]) ?? 0u64) != 0u64 && emit_direct_clean_drop(mut clean, ids[idx], decs[idx].types.view_of(), dec_no_bufs[idx].view_of(), decs[idx].function, decs[idx].refs))
+            CleanNode.Leaf { idx } => {
+                let lnb = emit_unit_no_buf_types(leaves[idx].types.view_of(), leaves[idx].refs.view_of(), no_buf_noms)
+                (leaves[idx].id, (clean.get_cloned(leaves[idx].id) ?? 0u64) != 0u64 && emit_direct_clean_drop(mut clean, leaves[idx].id, leaves[idx].types.view_of(), lnb.view_of(), leaves[idx].function, leaves[idx].refs))
+            }
         }
         if dropped { emit_direct_enqueue_callers(id, rev_slot, rev_lists, mut in_work, mut work) }
     }
@@ -223,10 +441,10 @@ priv fn emit_direct_clean_masks(ids: Vec<blood.link.UnitId>, decs: Vec<blood.lin
 }
 
 /// One body's step toward the fixed point; `true` when its mask lost a bit.
-priv fn emit_direct_clean_drop(mut clean: Map<blood.link.UnitId, u64>, id: blood.link.UnitId, types: [compiler.BirTypeNode], f: compiler.BirFunction, refs: Vec<Option<blood.link.DefRef>>) -> bool {
+priv fn emit_direct_clean_drop(mut clean: Map<blood.link.UnitId, u64>, id: blood.link.UnitId, types: [compiler.BirTypeNode], no_buf: [bool], f: compiler.BirFunction, refs: Vec<Option<blood.link.DefRef>>) -> bool {
     let cur = clean.get_cloned(id) ?? 0u64
     if cur == 0u64 { return false }
-    let next = cur & compiler.buf_clean_param_mask_in_typed(types, f, cur, emit_direct_ref_masks(refs, clean))
+    let next = cur & compiler.buf_clean_param_mask_in_typed(types, no_buf, f, cur, emit_direct_ref_masks(refs, clean))
     if next == cur { return false }
     clean.insert(id, next)
     true
@@ -257,6 +475,12 @@ priv fn emit_direct_fn_value_refs(f: compiler.BirFunction, refs: Vec<Option<bloo
 /// with its own step budget (`StepCount.Own`), or one any op names other than as a `Call` callee,
 /// has no bits; a leaf copy seeds none of its own.
 priv fn emit_direct_never_static(ids: Vec<blood.link.UnitId>, decs: Vec<blood.link.DecodedClosed>, leaves: Vec<blood.link.DirectLeafCandidate>, leaf_idxs: Vec<u64>, private: Set<blood.link.UnitId>, clean: Map<blood.link.UnitId, u64>) -> Map<blood.link.UnitId, u64> {
+    let dec_no_bufs: Vec<Vec<bool>> = [Vec.new<bool>() for _i in 0..decs.len()]
+    let empty_noms = Set.new<blood.link.LayoutId>()
+    emit_direct_never_static_with(ids, decs, dec_no_bufs, leaves, leaf_idxs, empty_noms, private, clean)
+}
+
+priv fn emit_direct_never_static_with(ids: Vec<blood.link.UnitId>, decs: Vec<blood.link.DecodedClosed>, dec_no_bufs: Vec<Vec<bool>>, leaves: Vec<blood.link.DirectLeafCandidate>, leaf_idxs: Vec<u64>, no_buf_noms: Set<blood.link.LayoutId>, private: Set<blood.link.UnitId>, clean: Map<blood.link.UnitId, u64>) -> Map<blood.link.UnitId, u64> {
     let ns = Map.new<blood.link.UnitId, u64>()
     for i in 0..decs.len() {
         if private.contains(ids[i]) {
@@ -284,10 +508,10 @@ priv fn emit_direct_never_static(ids: Vec<blood.link.UnitId>, decs: Vec<blood.li
         if !emit_direct_refs_any_key(decs[i].refs, ns) { continue }
         let own = ns.get_cloned(ids[i]) ?? 0u64
         if own == 0u64 {
-            let _ = emit_direct_never_static_sites(mut sites, 0u64, decs[i].types.view_of(), decs[i].function, decs[i].refs, ns, emit_direct_ref_masks(decs[i].refs, clean))
+            let _ = emit_direct_never_static_sites(mut sites, 0u64, decs[i].types.view_of(), dec_no_bufs[i].view_of(), decs[i].function, decs[i].refs, ns, emit_direct_ref_masks(decs[i].refs, clean))
         } else {
             let ref_masks = emit_direct_ref_masks(decs[i].refs, clean)
-            if emit_direct_never_static_sites(mut sites, own, decs[i].types.view_of(), decs[i].function, decs[i].refs, ns, ref_masks) {
+            if emit_direct_never_static_sites(mut sites, own, decs[i].types.view_of(), dec_no_bufs[i].view_of(), decs[i].function, decs[i].refs, ns, ref_masks) {
                 caller_slot.insert(ids[i], caller_decs.len())
                 caller_decs.push(i)
                 caller_ref_masks.push(move ref_masks)
@@ -296,7 +520,8 @@ priv fn emit_direct_never_static(ids: Vec<blood.link.UnitId>, decs: Vec<blood.li
     }
     for i in leaf_idxs {
         if emit_direct_refs_any_key(leaves[i].refs, ns) {
-            let _ = emit_direct_never_static_sites(mut sites, 0u64, leaves[i].types.view_of(), leaves[i].function, leaves[i].refs, ns, emit_direct_ref_masks(leaves[i].refs, clean))
+            let lnb = emit_unit_no_buf_types(leaves[i].types.view_of(), leaves[i].refs.view_of(), no_buf_noms)
+            let _ = emit_direct_never_static_sites(mut sites, 0u64, leaves[i].types.view_of(), lnb.view_of(), leaves[i].function, leaves[i].refs, ns, emit_direct_ref_masks(leaves[i].refs, clean))
         }
     }
     let in_work = Vec.filled<bool>(caller_decs.len(), false)
@@ -317,7 +542,7 @@ priv fn emit_direct_never_static(ids: Vec<blood.link.UnitId>, decs: Vec<blood.li
         in_work[ci] = false
         let di = caller_decs[ci]
         let own = ns.get_cloned(ids[di]) ?? 0u64
-        let roots = compiler.buf_never_static_roots_typed(decs[di].types.view_of(), decs[di].function, own, caller_ref_masks[ci])
+        let roots = compiler.buf_never_static_roots_typed(decs[di].types.view_of(), dec_no_bufs[di].view_of(), decs[di].function, own, caller_ref_masks[ci])
         for bl in decs[di].function.blocks {
             for inst in bl.insts {
                 if inst.op is compiler.BirOp.Call { callee, args, .. }
@@ -357,8 +582,8 @@ priv fn emit_buf_and_site(mut sites: Map<blood.link.UnitId, u64>, t: blood.link.
 /// call sites of the parameters each passes a never-static root, using precomputed `ref_masks`.
 /// `own` seeds the body's own bits (only a private member has any: `ns` holds no other key).
 /// Returns `true` when at least one direct call targets a live `ns` member.
-priv fn emit_direct_never_static_sites(mut sites: Map<blood.link.UnitId, u64>, own: u64, types: [compiler.BirTypeNode], f: compiler.BirFunction, refs: Vec<Option<blood.link.DefRef>>, ns: Map<blood.link.UnitId, u64>, ref_masks: Map<u32, u64>) -> bool {
-    let roots = compiler.buf_never_static_roots_typed(types, f, own, ref_masks)
+priv fn emit_direct_never_static_sites(mut sites: Map<blood.link.UnitId, u64>, own: u64, types: [compiler.BirTypeNode], no_buf: [bool], f: compiler.BirFunction, refs: Vec<Option<blood.link.DefRef>>, ns: Map<blood.link.UnitId, u64>, ref_masks: Map<u32, u64>) -> bool {
+    let roots = compiler.buf_never_static_roots_typed(types, no_buf, f, own, ref_masks)
     let called_live = false
     for bl in f.blocks {
         for inst in bl.insts {

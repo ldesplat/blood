@@ -427,7 +427,8 @@ priv fn ha_ensure_ns(types: [BirTypeNode], f: BirFunction, mut cache: AllocScanC
     }
     if !has_local { return }
     let empty_clean: Map<u32, u64> = Map.new()
-    cache.ns = buf_never_static_roots_typed(types, f, 0u64, empty_clean)
+    let empty_no_buf: Vec<bool> = []
+    cache.ns = buf_never_static_roots_typed(types, empty_no_buf.view_of(), f, 0u64, empty_clean)
 }
 
 /// Returns the single defining `(block, inst)` index of `reg` when `reg` is defined once and never edited.

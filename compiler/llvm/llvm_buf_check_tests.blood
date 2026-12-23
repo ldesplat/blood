@@ -2934,6 +2934,8 @@ test "typed StorePlace and MakeArrayRepeat preserve never_static soundly and fai
     ]
     let tv = types.view_of()
     let empty_tv: Vec<BirTypeNode> = []
+    let empty_nb: Vec<bool> = []
+    let nbv = empty_nb.view_of()
 
     // Positive 1: indexed Buf element field StorePlace with unproved scalar param (reg 0 = slot 1).
     let buf_elem_field = BirPlace {
@@ -2950,9 +2952,9 @@ test "typed StorePlace and MakeArrayRepeat preserve never_static soundly and fai
         [0],
         [bset_inst(BirOp.TakeSlot { dst: 0, slot: 1 }), bset_inst(BirOp.StorePlace { place: buf_elem_field.clone(), src: 0 })],
     )
-    assert buf_never_static_roots_typed(tv, f_buf_scalar.clone(), 0, no_clean()).contains(0u32)
+    assert buf_never_static_roots_typed(tv, nbv, f_buf_scalar.clone(), 0, no_clean()).contains(0u32)
     // Empty types slice must fail closed for the same function.
-    assert !buf_never_static_roots_typed(empty_tv.view_of(), f_buf_scalar, 0, no_clean()).contains(0u32)
+    assert !buf_never_static_roots_typed(empty_tv.view_of(), nbv, f_buf_scalar, 0, no_clean()).contains(0u32)
 
     // Positive 1b: indexed Buf element StorePlace with unproved buf param keeps outer root proved.
     let buf_elem_buf = BirPlace {
@@ -2968,7 +2970,7 @@ test "typed StorePlace and MakeArrayRepeat preserve never_static soundly and fai
         [0, 1],
         [bset_inst(BirOp.TakeSlot { dst: 1, slot: 1 }), bset_inst(BirOp.StorePlace { place: buf_elem_buf, src: 1 })],
     )
-    assert buf_never_static_roots_typed(tv, f_buf_nested, 0, no_clean()).contains(0u32)
+    assert buf_never_static_roots_typed(tv, nbv, f_buf_nested, 0, no_clean()).contains(0u32)
 
     // Positive 2: scalar inline-Array StorePlace with unproved scalar param keeps root proved.
     let arr_scalar_place = BirPlace {
@@ -2984,7 +2986,7 @@ test "typed StorePlace and MakeArrayRepeat preserve never_static soundly and fai
         [0],
         [bset_inst(BirOp.TakeSlot { dst: 0, slot: 1 }), bset_inst(BirOp.StorePlace { place: arr_scalar_place, src: 0 })],
     )
-    assert buf_never_static_roots_typed(tv, f_arr_scalar, 0, no_clean()).contains(0u32)
+    assert buf_never_static_roots_typed(tv, nbv, f_arr_scalar, 0, no_clean()).contains(0u32)
 
     // Positive 3: MakeArrayRepeat len == 0 (even with non-fresh buf elem) and len > 0 with scalar elem.
     let p0 = BirPlace { root: 0, projections: [] }
@@ -2998,7 +3000,7 @@ test "typed StorePlace and MakeArrayRepeat preserve never_static soundly and fai
             bset_inst(BirOp.StorePlace { place: p0.clone(), src: 2 }),
         ],
     )
-    assert buf_never_static_roots_typed(tv, f_rep_zero, 0, no_clean()).contains(0u32)
+    assert buf_never_static_roots_typed(tv, nbv, f_rep_zero, 0, no_clean()).contains(0u32)
     let f_rep_scalar = ns_typed_fn(
         [BirSlot { id: 0, name: "a", ty: 3, kind: BirSlotKind.Local }],
         [],
@@ -3009,7 +3011,7 @@ test "typed StorePlace and MakeArrayRepeat preserve never_static soundly and fai
             bset_inst(BirOp.StorePlace { place: p0.clone(), src: 1 }),
         ],
     )
-    assert buf_never_static_roots_typed(tv, f_rep_scalar, 0, no_clean()).contains(0u32)
+    assert buf_never_static_roots_typed(tv, nbv, f_rep_scalar, 0, no_clean()).contains(0u32)
 
     // Negative 1: Array<buf<u32>> StorePlace with unproved buf param must NOT keep alive.
     let arr_buf_place = BirPlace {
@@ -3025,7 +3027,7 @@ test "typed StorePlace and MakeArrayRepeat preserve never_static soundly and fai
         [0, 1],
         [bset_inst(BirOp.TakeSlot { dst: 1, slot: 1 }), bset_inst(BirOp.StorePlace { place: arr_buf_place, src: 1 })],
     )
-    assert !buf_never_static_roots_typed(tv, f_arr_buf, 0, no_clean()).contains(0u32)
+    assert !buf_never_static_roots_typed(tv, nbv, f_arr_buf, 0, no_clean()).contains(0u32)
 
     // Negative 2: Slice StorePlace (both buf elem and scalar elem) must NOT keep alive.
     let slice_buf_place = BirPlace {
@@ -3041,7 +3043,7 @@ test "typed StorePlace and MakeArrayRepeat preserve never_static soundly and fai
         [0, 1],
         [bset_inst(BirOp.TakeSlot { dst: 1, slot: 1 }), bset_inst(BirOp.StorePlace { place: slice_buf_place, src: 1 })],
     )
-    assert !buf_never_static_roots_typed(tv, f_slice_buf, 0, no_clean()).contains(0u32)
+    assert !buf_never_static_roots_typed(tv, nbv, f_slice_buf, 0, no_clean()).contains(0u32)
     let slice_scalar_place = BirPlace {
         root: 0,
         projections: [
@@ -3055,7 +3057,7 @@ test "typed StorePlace and MakeArrayRepeat preserve never_static soundly and fai
         [0],
         [bset_inst(BirOp.TakeSlot { dst: 0, slot: 1 }), bset_inst(BirOp.StorePlace { place: slice_scalar_place, src: 0 })],
     )
-    assert !buf_never_static_roots_typed(tv, f_slice_scalar, 0, no_clean()).contains(0u32)
+    assert !buf_never_static_roots_typed(tv, nbv, f_slice_scalar, 0, no_clean()).contains(0u32)
 
     // Negative 3: Deref, UnionField, Variant StorePlace (even with scalar src) must NOT keep alive.
     let deref_place = BirPlace {
@@ -3071,7 +3073,7 @@ test "typed StorePlace and MakeArrayRepeat preserve never_static soundly and fai
         [0],
         [bset_inst(BirOp.TakeSlot { dst: 0, slot: 1 }), bset_inst(BirOp.StorePlace { place: deref_place, src: 0 })],
     )
-    assert !buf_never_static_roots_typed(tv, f_deref, 0, no_clean()).contains(0u32)
+    assert !buf_never_static_roots_typed(tv, nbv, f_deref, 0, no_clean()).contains(0u32)
     let union_place = BirPlace {
         root: 0,
         projections: [BirProj.UnionField { field_idx: 0, field_ty: 0 }],
@@ -3082,7 +3084,7 @@ test "typed StorePlace and MakeArrayRepeat preserve never_static soundly and fai
         [0],
         [bset_inst(BirOp.TakeSlot { dst: 0, slot: 1 }), bset_inst(BirOp.StorePlace { place: union_place, src: 0 })],
     )
-    assert !buf_never_static_roots_typed(tv, f_union, 0, no_clean()).contains(0u32)
+    assert !buf_never_static_roots_typed(tv, nbv, f_union, 0, no_clean()).contains(0u32)
     let variant_place = BirPlace {
         root: 0,
         projections: [BirProj.Variant { variant_idx: 0, field_idx: 0, field_ty: 0 }],
@@ -3093,7 +3095,7 @@ test "typed StorePlace and MakeArrayRepeat preserve never_static soundly and fai
         [0],
         [bset_inst(BirOp.TakeSlot { dst: 0, slot: 1 }), bset_inst(BirOp.StorePlace { place: variant_place, src: 0 })],
     )
-    assert !buf_never_static_roots_typed(tv, f_variant, 0, no_clean()).contains(0u32)
+    assert !buf_never_static_roots_typed(tv, nbv, f_variant, 0, no_clean()).contains(0u32)
 
     // Negative 4: MakeArrayRepeat len > 0 with non-fresh buf elem must NOT keep alive.
     let f_rep_buf = ns_typed_fn(
@@ -3106,7 +3108,7 @@ test "typed StorePlace and MakeArrayRepeat preserve never_static soundly and fai
             bset_inst(BirOp.StorePlace { place: p0, src: 2 }),
         ],
     )
-    assert !buf_never_static_roots_typed(tv, f_rep_buf, 0, no_clean()).contains(0u32)
+    assert !buf_never_static_roots_typed(tv, nbv, f_rep_buf, 0, no_clean()).contains(0u32)
 }
 
 test "typed StorePlace plain scalar freshness keeps MakeStruct and MakeArrayRepeat proved" {
@@ -3117,6 +3119,8 @@ test "typed StorePlace plain scalar freshness keeps MakeStruct and MakeArrayRepe
         BirTypeNode.Struct { def: 0u32 },
     ]
     let tv = types.view_of()
+    let empty_nb: Vec<bool> = []
+    let nbv = empty_nb.view_of()
     let p0 = BirPlace { root: 0, projections: [] }
 
     // Positive 1: MakeStruct containing scalar Param + scalar LoadConstDef + fresh BufNew
@@ -3137,8 +3141,8 @@ test "typed StorePlace plain scalar freshness keeps MakeStruct and MakeArrayRepe
         ],
     )
     f_struct_fresh.blocks[0].term = BirTerminator.Return { value: 3, origin: Option.None }
-    assert buf_never_static_roots_typed(tv, f_struct_fresh.clone(), 0, no_clean()).contains(0u32)
-    assert (buf_clean_param_mask_typed(tv, f_struct_fresh, no_clean()) & BUF_FRESH_RET) != 0u64
+    assert buf_never_static_roots_typed(tv, nbv, f_struct_fresh.clone(), 0, no_clean()).contains(0u32)
+    assert (buf_clean_param_mask_typed(tv, nbv, f_struct_fresh, no_clean()) & BUF_FRESH_RET) != 0u64
 
     // Positive 2: MakeArrayRepeat with scalar LoadConstDef and scalar Param elements.
     let f_rep_const = ns_typed_fn(
@@ -3151,7 +3155,7 @@ test "typed StorePlace plain scalar freshness keeps MakeStruct and MakeArrayRepe
             bset_inst(BirOp.StorePlace { place: p0.clone(), src: 1 }),
         ],
     )
-    assert buf_never_static_roots_typed(tv, f_rep_const, 0, no_clean()).contains(0u32)
+    assert buf_never_static_roots_typed(tv, nbv, f_rep_const, 0, no_clean()).contains(0u32)
     let f_rep_param = ns_typed_fn(
         [
             BirSlot { id: 0, name: "bins", ty: 2, kind: BirSlotKind.Local },
@@ -3165,7 +3169,7 @@ test "typed StorePlace plain scalar freshness keeps MakeStruct and MakeArrayRepe
             bset_inst(BirOp.StorePlace { place: p0.clone(), src: 1 }),
         ],
     )
-    assert buf_never_static_roots_typed(tv, f_rep_param, 0, no_clean()).contains(0u32)
+    assert buf_never_static_roots_typed(tv, nbv, f_rep_param, 0, no_clean()).contains(0u32)
 
     // Negative: MakeStruct containing a Param of type Buf must still fail closed.
     let f_struct_buf_param = ns_typed_fn(
@@ -3182,6 +3186,111 @@ test "typed StorePlace plain scalar freshness keeps MakeStruct and MakeArrayRepe
         ],
     )
     f_struct_buf_param.blocks[0].term = BirTerminator.Return { value: 2, origin: Option.None }
-    assert !buf_never_static_roots_typed(tv, f_struct_buf_param.clone(), 0, no_clean()).contains(0u32)
-    assert (buf_clean_param_mask_typed(tv, f_struct_buf_param, no_clean()) & BUF_FRESH_RET) == 0u64
+    assert !buf_never_static_roots_typed(tv, nbv, f_struct_buf_param.clone(), 0, no_clean()).contains(0u32)
+    assert (buf_clean_param_mask_typed(tv, nbv, f_struct_buf_param, no_clean()) & BUF_FRESH_RET) == 0u64
+}
+
+test "buf_module_no_buf classifies buffer-free nominals and fails closed on buffers/unions/box/cycles/missing" {
+    let m = empty_module()
+    // 0: u64
+    // 1: buf<u64>
+    // 2: str
+    // 3: &[u64] (Slice)
+    // 4: GpuCpuRange { cpu: u64, gpu: u64, size: u64 } -> no_buf = true
+    // 5: (GpuCpuRange, u64) -> no_buf = true
+    // 6: [GpuCpuRange; 2] -> no_buf = true
+    // 7: ScalarEnum { A, B(GpuCpuRange) } -> no_buf = true
+    // 8: BufEnum { A, B(buf<u64>) } -> no_buf = false
+    // 9: HasBuf { r: GpuCpuRange, b: buf<u64> } -> no_buf = false
+    // 10: HasStr { s: str } -> no_buf = false
+    // 11: HasSlice { s: &[u64] } -> no_buf = false
+    // 12: UnionS { a: u64 } (BirRepr.Union) -> no_buf = false
+    // 13: CycleA { next: CycleB } -> no_buf = false
+    // 14: CycleB { back: CycleA } -> no_buf = false
+    // 15: MissingStruct (not in m.structs) -> no_buf = false
+    // 16: BoxLike { ptr: u64 } (is_std_box_struct) -> no_buf = false
+    // 17: HeapStruct { storage: GpuCpuRange, b: buf<u64> } (for MakeStruct test)
+    m.types = [
+        ty_scalar(BirScalar.U64),
+        ty_buf(0u32),
+        BirTypeNode.Str,
+        BirTypeNode.Slice { elem: 0u32 },
+        BirTypeNode.Struct { def: 4u32 },
+        BirTypeNode.Tuple { items: [4u32, 0u32] },
+        BirTypeNode.Array { elem: 4u32, len: 2u32 },
+        BirTypeNode.Enum { def: 7u32 },
+        BirTypeNode.Enum { def: 8u32 },
+        BirTypeNode.Struct { def: 9u32 },
+        BirTypeNode.Struct { def: 10u32 },
+        BirTypeNode.Struct { def: 11u32 },
+        BirTypeNode.Struct { def: 12u32 },
+        BirTypeNode.Struct { def: 13u32 },
+        BirTypeNode.Struct { def: 14u32 },
+        BirTypeNode.Struct { def: 15u32 },
+        BirTypeNode.Struct { def: 16u32 },
+        BirTypeNode.Struct { def: 17u32 },
+    ]
+    let nr = no_ranges()
+    m.structs = [
+        BirStructDef { def: 4u32, fields: [BirField { name: "cpu", ty: 0u32 }, BirField { name: "gpu", ty: 0u32 }, BirField { name: "size", ty: 0u32 }], field_ranges: nr.clone() },
+        BirStructDef { def: 9u32, fields: [BirField { name: "r", ty: 4u32 }, BirField { name: "b", ty: 1u32 }], field_ranges: nr.clone() },
+        BirStructDef { def: 10u32, fields: [BirField { name: "s", ty: 2u32 }], field_ranges: nr.clone() },
+        BirStructDef { def: 11u32, fields: [BirField { name: "s", ty: 3u32 }], field_ranges: nr.clone() },
+        BirStructDef { def: 12u32, fields: [BirField { name: "a", ty: 0u32 }], field_ranges: nr.clone(), repr: BirRepr.Union },
+        BirStructDef { def: 13u32, fields: [BirField { name: "next", ty: 14u32 }], field_ranges: nr.clone() },
+        BirStructDef { def: 14u32, fields: [BirField { name: "back", ty: 13u32 }], field_ranges: nr.clone() },
+        BirStructDef { def: 16u32, fields: [BirField { name: "slot", ty: 1u32 }], field_ranges: [Option.Some(STD_BOX_FIELD_RANGE)] },
+        BirStructDef { def: 17u32, fields: [BirField { name: "storage", ty: 4u32 }, BirField { name: "b", ty: 1u32 }], field_ranges: nr.clone() },
+    ]
+    m.enums = [
+        BirEnumDef { def: 7u32, variants: [BirVariantDef { name: "A", fields: [], field_ranges: nr.clone() }, BirVariantDef { name: "B", fields: [BirField { name: "0", ty: 4u32 }], field_ranges: nr.clone() }], group: [] },
+        BirEnumDef { def: 8u32, variants: [BirVariantDef { name: "A", fields: [], field_ranges: nr.clone() }, BirVariantDef { name: "B", fields: [BirField { name: "0", ty: 1u32 }], field_ranges: nr }], group: [] },
+    ]
+    let nb = buf_module_no_buf(m)
+    assert nb.len() == m.types.len()
+    assert nb[0] && nb[4] && nb[5] && nb[6] && nb[7]
+    assert !nb[1] && !nb[2] && !nb[3] && !nb[8] && !nb[9] && !nb[10] && !nb[11] && !nb[12] && !nb[13] && !nb[14] && !nb[15] && !nb[16] && !nb[17]
+
+    // Positive: ParamBorrow no-buf struct (GpuCpuRange) copied into MakeStruct keeps
+    // never_static and earns BUF_FRESH_RET.
+    let tv = m.types.view_of()
+    let nbv = nb.view_of()
+    let p0 = BirPlace { root: 0, projections: [] }
+    let p_storage = BirPlace { root: 1, projections: [] }
+    let f_ok = ns_typed_fn(
+        [
+            BirSlot { id: 0, name: "h", ty: 17, kind: BirSlotKind.Local },
+            BirSlot { id: 1, name: "storage", ty: 4, kind: BirSlotKind.ParamBorrow },
+        ],
+        [BirParam { name: "storage", slot: 1, ty: 4, convention: ParamConvention.Read }],
+        [4, 1, 17],
+        [
+            bset_inst(BirOp.LoadPlace { dst: 0, place: p_storage }),
+            bset_inst(BirOp.BufNew { dst: 1, elem_ty: 0 }),
+            bset_inst(BirOp.MakeStruct { dst: 2, struct_hash: 0, fields: [0, 1] }),
+            bset_inst(BirOp.StorePlace { place: p0.clone(), src: 2 }),
+        ],
+    )
+    f_ok.blocks[0].term = BirTerminator.Return { value: 2, origin: Option.None }
+    assert buf_never_static_roots_typed(tv, nbv, f_ok.clone(), 0, no_clean()).contains(0u32)
+    assert (buf_clean_param_mask_typed(tv, nbv, f_ok, no_clean()) & BUF_FRESH_RET) != 0u64
+
+    // Negative: ParamBorrow struct containing a Buf (HasBuf) fails closed and drops BUF_FRESH_RET.
+    let f_bad = ns_typed_fn(
+        [
+            BirSlot { id: 0, name: "h", ty: 17, kind: BirSlotKind.Local },
+            BirSlot { id: 1, name: "hb", ty: 9, kind: BirSlotKind.ParamBorrow },
+        ],
+        [BirParam { name: "hb", slot: 1, ty: 9, convention: ParamConvention.Read }],
+        [9, 1, 17],
+        [
+            bset_inst(BirOp.LoadPlace { dst: 0, place: BirPlace { root: 1, projections: [] } }),
+            bset_inst(BirOp.BufNew { dst: 1, elem_ty: 0 }),
+            bset_inst(BirOp.MakeStruct { dst: 2, struct_hash: 0, fields: [0, 1] }),
+            bset_inst(BirOp.StorePlace { place: p0, src: 2 }),
+        ],
+    )
+    f_bad.blocks[0].term = BirTerminator.Return { value: 2, origin: Option.None }
+    assert !buf_never_static_roots_typed(tv, nbv, f_bad.clone(), 0, no_clean()).contains(0u32)
+    assert (buf_clean_param_mask_typed(tv, nbv, f_bad, no_clean()) & BUF_FRESH_RET) == 0u64
 }

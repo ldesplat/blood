@@ -417,9 +417,10 @@ priv fn emit_buf_facts_finish_patch(
     move pending: PendingBufPatch,
     uhashes: Vec<blood.Hash>,
     shrunk_seeds: Set<blood.link.UnitId>,
+    no_buf_noms: Set<blood.link.LayoutId>,
 ) -> Option<GlobalBufFacts> needs { std.os.Libc } {
     let PendingBufPatch { graph_key, units, facts, moved_k, moved_memos, moved_units, ns_map } = move pending
-    if !patch_check_buf_facts(facts, moved_memos, moved_units, ns_map, shrunk_seeds) { return Option.None }
+    if !patch_check_buf_facts(facts, moved_memos, moved_units, ns_map, shrunk_seeds, no_buf_noms) { return Option.None }
     for k in moved_k { units[k].uhash = uhashes[k] }
     let entry = CachedBufFacts { graph_key, units, facts }
     let _ = emit_buf_facts_write(objs_dir, path, entry)
@@ -462,7 +463,8 @@ priv fn emit_buf_facts_try_load_scoped_in(
             let Option.Some(shrunk) = emit_buf_shrunk_seed_candidates(graph, table, id_order, pending.units, pending.ns_map, maps) else {
                 return Option.None
             }
-            emit_buf_facts_finish_patch(path, objs_dir, move pending, uhashes, shrunk)
+            let no_buf_noms = emit_no_buf_nominals_slice(table.nominals.view_of())
+            emit_buf_facts_finish_patch(path, objs_dir, move pending, uhashes, shrunk, no_buf_noms)
         }
     }
 }
@@ -527,6 +529,7 @@ priv fn patch_check_buf_facts(
     moved: Vec<MovedBufUnit>,
     ns_map: Map<blood.link.UnitId, u64>,
     shrunk_seeds: Set<blood.link.UnitId>,
+    no_buf_noms: Set<blood.link.LayoutId>,
 ) -> bool {
     let clean_map = Map.with_capacity<blood.link.UnitId, u64>(bf.clean.len())
     for (id, mask) in bf.clean { clean_map.insert(id, mask) }
@@ -536,10 +539,11 @@ priv fn patch_check_buf_facts(
     }
     for mu in moved {
         let dec = mu.dec
+        let no_buf = emit_unit_no_buf_types(dec.types.view_of(), dec.refs.view_of(), no_buf_noms)
         let seed = compiler.buf_clean_seed(dec.function)
         let old_clean = clean_map.get_cloned(mu.id) ?? 0u64
         if old_clean != seed { return false }
-        let new_clean = compiler.buf_clean_param_mask_typed(dec.types.view_of(), dec.function, emit_direct_ref_masks(dec.refs, clean_map))
+        let new_clean = compiler.buf_clean_param_mask_typed(dec.types.view_of(), no_buf.view_of(), dec.function, emit_direct_ref_masks(dec.refs, clean_map))
         if new_clean != old_clean { return false }
         let own_ns = ns_map.get_cloned(mu.id) ?? 0u64
         if own_ns != 0u64 && !emit_buf_unit_seedable(dec, mu.counted, own_ns) {
@@ -553,7 +557,7 @@ priv fn patch_check_buf_facts(
                 if (ns_map.get_cloned(tid) ?? 0u64) != 0u64 || shrunk_seeds.contains(tid) { return false }
             }
             let roots: Vec<u32> = if has_ns_ref {
-                compiler.buf_never_static_roots_typed(dec.types.view_of(), dec.function, own_ns, emit_direct_ref_masks(dec.refs, clean_map))
+                compiler.buf_never_static_roots_typed(dec.types.view_of(), no_buf.view_of(), dec.function, own_ns, emit_direct_ref_masks(dec.refs, clean_map))
             } else {
                 Vec.new<u32>()
             }

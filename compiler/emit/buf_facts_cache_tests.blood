@@ -503,8 +503,9 @@ priv fn bfct_run_prop(workers: u64) -> (Vec<(blood.link.UnitId, u64)>, Vec<u64>,
         if has_cand_call[i] { compiler.buf_never_static_roots_dense(decs[i].function, 1u64, fresh_defs[i], ref_idxs[i].view_of(), clean_arr.view_of()) } else { Vec.new<u32>() }
         for i in 0u64..n
     ]
+    let no_bufs: Vec<Vec<bool>> = [Vec.new<bool>() for _i in 0u64..n]
     let state = BufNsState { has_cand_call, init_own, init_roots, sites }
-    emit_buf_propagate_ns(BufNsDense { decs, ids, ref_idxs, fresh_defs }, idx_of_id, seed_ns, mut ns, mut ns_arr, mut state, clean_arr.view_of(), workers)
+    emit_buf_propagate_ns(BufNsDense { decs, ids, ref_idxs, fresh_defs, no_bufs }, idx_of_id, seed_ns, mut ns, mut ns_arr, mut state, clean_arr.view_of(), workers)
     (emit_sort_buf_map(ns), ns_arr, state.init_own, state.init_roots)
 }
 

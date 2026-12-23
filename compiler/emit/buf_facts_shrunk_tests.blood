@@ -334,13 +334,14 @@ test "emit_buf_collect_ns_sites and emit_buf_ns_init_range match serial across h
         ChunkSpan { worker: 1u32, start: 4u32, end: 7u32 },
     ]
 
-    let (s0_rows, s0_pairs) = emit_buf_ns_init_range(decs, ids, order, spans[0], seed_ns, ns, clean)
+    let no_bufs: Vec<Vec<bool>> = [Vec.new<bool>() for _i in 0..ids.len()]
+    let (s0_rows, s0_pairs) = emit_buf_ns_init_range(decs, ids, no_bufs, order, spans[0], seed_ns, ns, clean)
     assert s0_rows.len() == 3u64 && s0_pairs.len() == 2u64
-    let (s1_rows, s1_pairs) = emit_buf_ns_init_range(decs, ids, order, spans[1], seed_ns, ns, clean)
+    let (s1_rows, s1_pairs) = emit_buf_ns_init_range(decs, ids, no_bufs, order, spans[1], seed_ns, ns, clean)
     assert s1_rows.len() == 2u64 && s1_pairs.len() == 1u64
 
-    let serial = emit_buf_collect_ns_sites(decs, ids, seed_ns, ns, clean, order, empty_spans)
-    let par = emit_buf_collect_ns_sites(decs, ids, seed_ns, ns, clean, order, spans)
+    let serial = emit_buf_collect_ns_sites(decs, ids, no_bufs, seed_ns, ns, clean, order, empty_spans)
+    let par = emit_buf_collect_ns_sites(decs, ids, no_bufs, seed_ns, ns, clean, order, spans)
     let want_cand: Vec<bool> = [false, true, true, true, false, true, true]
     assert par.has_cand_call == want_cand && par.has_cand_call == serial.has_cand_call
     assert par.init_own == serial.init_own
